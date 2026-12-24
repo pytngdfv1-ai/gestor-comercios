@@ -12,11 +12,12 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <style>
     body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
     #map { height: 350px; min-height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; background-color: #1e293b; }
+    .leaflet-container img, .leaflet-tile { max-width: none !important; max-height: none !important; }
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #1e293b; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
@@ -81,7 +82,6 @@
               Buscar
             </button>
           </div>
-          <!-- Dropdown results -->
           <div id="mapSearchResults" class="hidden absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-800"></div>
         </div>
 
@@ -197,9 +197,7 @@
         <input type="text" id="searchInput" placeholder="🔍 Filtrar mis comercios guardados..."
           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white mb-3 focus:outline-none focus:border-emerald-500" />
 
-        <div id="placesList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
-          <!-- Items rendered here -->
-        </div>
+        <div id="placesList" class="flex-1 overflow-y-auto space-y-2.5 pr-1"></div>
       </section>
 
       <!-- Live JSON Card -->
@@ -263,46 +261,42 @@
     let watchTimeoutId = null;
     let bestAccuracy = Infinity;
 
-    function loadLeafletFallback() {
-      return new Promise((resolve, reject) => {
-        if (typeof L !== 'undefined') return resolve();
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
-        document.head.appendChild(link);
-
-        const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error('No se pudo cargar Leaflet'));
-        document.body.appendChild(script);
-      });
-    }
-
-    async function initMap() {
+    function initMap() {
       if (typeof L === 'undefined') {
-        try {
-          await loadLeafletFallback();
-        } catch (e) {
-          document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#f87171;font-size:13px;">No se pudo cargar la librería del mapa. Verificá tu conexión a internet y recargá la página.</div>';
-          return;
-        }
+        document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#f87171;font-size:13px;">No se pudo cargar Leaflet. Verificá tu conexión y recargá.</div>';
+        return;
       }
 
       map = L.map('map').setView([-34.85, -56.15], 11);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(map);
 
+      const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      });
+
+      const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        subdomains: 'abcd',
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      });
+
+      let tileErrors = 0;
+      let switchedToBackup = false;
+      osmTiles.on('tileerror', function() {
+        tileErrors++;
+        if (tileErrors >= 3 && !switchedToBackup) {
+          switchedToBackup = true;
+          map.removeLayer(osmTiles);
+          cartoTiles.addTo(map);
+        }
+      });
+
+      osmTiles.addTo(map);
       markersLayer = L.layerGroup().addTo(map);
 
-      setTimeout(() => {
-        if (map) map.invalidateSize();
-      }, 300);
-
-      window.addEventListener('resize', () => {
-        if (map) map.invalidateSize();
-      });
+      setTimeout(() => { if (map) map.invalidateSize(); }, 250);
+      setTimeout(() => { if (map) map.invalidateSize(); }, 900);
+      window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
 
       map.on('click', function(e) {
         const lat = parseFloat(e.latlng.lat.toFixed(6));
