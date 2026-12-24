@@ -16,7 +16,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
-    #map { height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+    #map { height: 350px; min-height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; background-color: #1e293b; }
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #1e293b; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
@@ -61,10 +61,10 @@
   <!-- Main Grid -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
     
-    <!-- Left Column: Form + Map -->
+    <!-- Left Column: Map + Form -->
     <div class="lg:col-span-6 flex flex-col gap-6">
       
-      <!-- Map Card (First on mobile for quick visual capture, or stacked cleanly) -->
+      <!-- Map Card -->
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg">
         <div class="flex items-center justify-between mb-2">
           <h2 class="text-sm font-semibold text-slate-200">Mapa Interactivo</h2>
@@ -236,7 +236,7 @@
     let deferredPrompt;
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
       });
     }
 
@@ -263,7 +263,32 @@
     let watchTimeoutId = null;
     let bestAccuracy = Infinity;
 
-    function initMap() {
+    function loadLeafletFallback() {
+      return new Promise((resolve, reject) => {
+        if (typeof L !== 'undefined') return resolve();
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+        document.head.appendChild(link);
+
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('No se pudo cargar Leaflet'));
+        document.body.appendChild(script);
+      });
+    }
+
+    async function initMap() {
+      if (typeof L === 'undefined') {
+        try {
+          await loadLeafletFallback();
+        } catch (e) {
+          document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#f87171;font-size:13px;">No se pudo cargar la librería del mapa. Verificá tu conexión a internet y recargá la página.</div>';
+          return;
+        }
+      }
+
       map = L.map('map').setView([-34.85, -56.15], 11);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors'
@@ -271,11 +296,21 @@
 
       markersLayer = L.layerGroup().addTo(map);
 
+      setTimeout(() => {
+        if (map) map.invalidateSize();
+      }, 300);
+
+      window.addEventListener('resize', () => {
+        if (map) map.invalidateSize();
+      });
+
       map.on('click', function(e) {
         const lat = parseFloat(e.latlng.lat.toFixed(6));
         const lng = parseFloat(e.latlng.lng.toFixed(6));
         selectMapPointAndDetect(lat, lng, 'Exacta');
       });
+
+      renderAll();
     }
 
     function setFormCoords(lat, lng) {
@@ -284,7 +319,6 @@
       document.getElementById('coordsPaste').value = `${lat}, ${lng}`;
     }
 
-    // Reverse Geocoding + Nearby POI lookup using OpenStreetMap (Nominatim + Overpass fallback)
     async function selectMapPointAndDetect(lat, lng, precisionVal = 'Exacta', presetName = null, presetAddress = null) {
       setFormCoords(lat, lng);
       document.getElementById('precision').value = precisionVal;
@@ -310,7 +344,6 @@
       badge.classList.remove('hidden');
 
       try {
-        // 1. Query Nominatim reverse geocoding at zoom 18 (building/POI level)
         const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&namedetails=1`;
         const res = await fetch(nomUrl, { headers: { 'Accept-Language': 'es' } });
         const data = await res.json();
@@ -320,7 +353,6 @@
 
         if (data && !data.error) {
           const addr = data.address || {};
-          // Extract POI / Shop / Amenity / Building name if available
           detectedName =
             (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) ||
             data.name ||
@@ -334,7 +366,6 @@
             addr.building ||
             '';
 
-          // Build clean street + number + locality address
           const road = addr.road || addr.pedestrian || addr.highway || '';
           const house = addr.house_number ? ` ${addr.house_number}` : '';
           const locality = addr.suburb || addr.neighbourhood || addr.city_district || addr.town || addr.village || addr.city || '';
@@ -347,7 +378,6 @@
           detectedAddress = parts.join(', ');
         }
 
-        // 2. If Nominatim only found the street (no business name), check Overpass API within 25 meters for named shops/amenities
         if (!detectedName) {
           try {
             const overpassQuery = `[out:json][timeout:4];(node(around:25,${lat},${lng})["name"]["shop"];node(around:25,${lat},${lng})["name"]["amenity"];way(around:25,${lat},${lng})["name"]["shop"];way(around:25,${lat},${lng})["name"]["amenity"];);out center 1;`;
@@ -365,7 +395,6 @@
           } catch (ovErr) {}
         }
 
-        // Populate form fields cleanly
         const nombreInput = document.getElementById('nombre');
         const dirInput = document.getElementById('direccion');
 
@@ -400,7 +429,6 @@
       }
     }
 
-    // Search places/businesses directly on the map
     async function searchPlaceOnMap() {
       const input = document.getElementById('mapSearchInput');
       const resultsBox = document.getElementById('mapSearchResults');
@@ -413,17 +441,20 @@
       resultsBox.classList.remove('hidden');
 
       try {
-        // Bias search toward current map viewbox
-        const bounds = map.getBounds();
-        const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&viewbox=${viewbox}&bounded=0&limit=6&addressdetails=1`;
+        let viewboxParam = '';
+        if (map) {
+          const bounds = map.getBounds();
+          const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
+          viewboxParam = `&viewbox=${viewbox}&bounded=0`;
+        }
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}${viewboxParam}&limit=6&addressdetails=1`;
         const res = await fetch(url, { headers: { 'Accept-Language': 'es' } });
         const results = await res.json();
 
         if (!results || results.length === 0) {
           resultsBox.innerHTML = `<div class="p-3 text-xs text-slate-400">Sin resultados. Probá agregando la ciudad o barrio.</div>`;
         } else {
-          resultsBox.innerHTML = results.map((r, idx) => {
+          resultsBox.innerHTML = results.map((r) => {
             const name = r.name || r.display_name.split(',')[0];
             const cleanAddr = r.display_name.split(',').slice(1, 4).join(',').trim();
             return `
@@ -446,7 +477,7 @@
       const lat = parseFloat(parseFloat(latStr).toFixed(6));
       const lng = parseFloat(parseFloat(lonStr).toFixed(6));
       document.getElementById('mapSearchResults').classList.add('hidden');
-      map.flyTo([lat, lng], 17, { duration: 0.8 });
+      if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
       selectMapPointAndDetect(lat, lng, 'Exacta', name, addr);
     }
 
@@ -503,6 +534,7 @@
         bannerEl.classList.add('hidden');
       }
 
+      if (!map) return;
       if (userMarker) map.removeLayer(userMarker);
       if (userAccuracyCircle) map.removeLayer(userAccuracyCircle);
 
@@ -741,18 +773,20 @@
         `).join('');
       }
 
-      markersLayer.clearLayers();
-      filtered.forEach(item => {
-        L.marker([item.lat, item.lng])
-          .bindPopup(`<b>${escapeHTML(item.nombre)}</b><br><span style="font-size:12px">${escapeHTML(item.direccion)}</span>`)
-          .addTo(markersLayer);
-      });
+      if (markersLayer) {
+        markersLayer.clearLayers();
+        filtered.forEach(item => {
+          L.marker([item.lat, item.lng])
+            .bindPopup(`<b>${escapeHTML(item.nombre)}</b><br><span style="font-size:12px">${escapeHTML(item.direccion)}</span>`)
+            .addTo(markersLayer);
+        });
+      }
 
       document.getElementById('jsonOutput').textContent = JSON.stringify(comercios, null, 2);
     }
 
     function focusPlace(lat, lng) {
-      map.flyTo([lat, lng], 16, { duration: 0.8 });
+      if (map) map.flyTo([lat, lng], 16, { duration: 0.8 });
     }
 
     document.getElementById('coordsPaste').addEventListener('input', function(e) {
@@ -781,7 +815,7 @@
         comercios.push(entry);
       }
 
-      if (tempMarker) {
+      if (tempMarker && map) {
         map.removeLayer(tempMarker);
         tempMarker = null;
       }
@@ -899,8 +933,10 @@
 
     document.getElementById('searchInput').addEventListener('input', renderAll);
 
-    initMap();
-    renderAll();
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      initMap();
+    });
   </script>
 </body>
 </html>
