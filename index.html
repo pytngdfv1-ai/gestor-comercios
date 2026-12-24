@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Gestor Visual de Comercios</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(1.8); opacity: 0; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    .user-dot-pulse {
+      animation: pulse-ring 2s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-bold text-emerald-400 flex items-center gap-2">
+        <span>📍</span> Gestor Visual de Comercios
+      </h1>
+      <p class="text-xs text-slate-400">App PWA • Coordenadas, Mapa y Exportación JSON</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button id="installPwaBtn" onclick="installPWA()" class="hidden bg-sky-600 hover:bg-sky-500 text-white font-medium text-sm px-3 py-2 rounded-lg shadow transition flex items-center gap-1.5">
+        <span>📲</span> Instalar App
+      </button>
+      <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+        <span>📂</span> Importar .JSON
+        <input type="file" id="importFile" accept=".json" class="hidden" />
+      </label>
+      <button onclick="openPasteModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm px-3 py-2 rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+        <span>📋</span> Pegar JSON
+      </button>
+      <button onclick="downloadJSON()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm px-4 py-2 rounded-lg shadow transition flex items-center gap-1.5">
+        <span>⬇️</span> Descargar comercios.json
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Grid -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- Left Column: Form + Map -->
+    <div class="lg:col-span-6 flex flex-col gap-6">
+      
+      <!-- Form Card -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+          <h2 id="formTitle" class="text-base font-semibold text-slate-100">Agregar Nuevo Comercio</h2>
+          <button id="cancelEditBtn" onclick="resetForm()" class="hidden text-xs text-rose-400 hover:underline">Cancelar edición</button>
+        </div>
+        
+        <form id="placeForm" class="space-y-4">
+          <input type="hidden" id="editIndex" value="-1" />
+          
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1">Nombre del Comercio *</label>
+            <input type="text" id="nombre" required placeholder="Ej: Nombre del local"
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1">Dirección o Plus Code *</label>
+            <input type="text" id="direccion" required placeholder="Ej: Calle, Número o Plus Code"
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1">Pegar Coordenadas (lat, lng)</label>
+              <input type="text" id="coordsPaste" placeholder="-34.850000, -56.150000"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-emerald-300 placeholder-slate-600 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1">Precisión</label>
+              <select id="precision"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                <option value="Exacta">Exacta</option>
+                <option value="Aproximada">Aproximada</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1">Latitud *</label>
+              <input type="number" step="any" id="lat" required placeholder="-34.850000"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1">Longitud *</label>
+              <input type="number" step="any" id="lng" required placeholder="-56.150000"
+                class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <button type="submit" id="submitBtn"
+            class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 rounded-lg text-sm transition shadow">
+            Guardar Comercio
+          </button>
+        </form>
+      </section>
+
+      <!-- Map Card -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-200">Mapa Interactivo</h2>
+          <span id="locationStatus" class="text-xs text-slate-400">Tocá el mapa o el botón de ubicación</span>
+        </div>
+
+        <!-- Diagnostic & Fallback Banner -->
+        <div id="gpsHelpBanner" class="hidden mb-2.5 bg-amber-950/80 border border-amber-700 rounded-lg p-3 text-xs text-amber-100 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <p id="gpsErrorDetail" class="font-semibold text-amber-300">Diagnóstico de ubicación</p>
+            <button type="button" onclick="document.getElementById('gpsHelpBanner').classList.add('hidden')" class="text-amber-400 hover:text-white px-1">✕</button>
+          </div>
+          <p id="gpsErrorHint" class="text-[11px] text-amber-200 leading-relaxed"></p>
+          <div class="pt-1 flex flex-wrap gap-2">
+            <button type="button" onclick="locateByIP()" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded text-[11px] font-medium transition shadow">
+              🌐 Centrar por Red (Datos/Wi-Fi)
+            </button>
+            <button type="button" onclick="locateUser()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded text-[11px] border border-slate-600 transition">
+              🔄 Reintentar
+            </button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <div id="map"></div>
+          <!-- Google Maps-style Locate Me Button -->
+          <button type="button" id="locateBtn" onclick="locateUser()" title="Mi ubicación actual"
+            class="absolute bottom-4 right-3 z-20 bg-white hover:bg-slate-100 active:bg-slate-200 text-slate-700 w-11 h-11 rounded-full shadow-lg border border-slate-300 flex items-center justify-center transition focus:outline-none">
+            <svg id="locateIcon" class="w-5 h-5 text-slate-700 transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v3"></path>
+              <path d="M12 19v3"></path>
+              <path d="M2 12h3"></path>
+              <path d="M19 12h3"></path>
+              <circle cx="12" cy="12" r="7"></circle>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Right Column: Search/List + Live JSON -->
+    <div class="lg:col-span-6 flex flex-col gap-6">
+      
+      <!-- List & Search Card -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg flex flex-col max-h-[440px]">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h2 class="text-base font-semibold text-slate-100">
+            Comercios Guardados <span id="countBadge" class="ml-1.5 text-xs bg-slate-800 text-emerald-400 px-2 py-0.5 rounded-full">0</span>
+          </h2>
+          <button onclick="clearAllPlaces()" class="text-xs text-slate-400 hover:text-rose-400 transition">Vaciar lista</button>
+        </div>
+
+        <input type="text" id="searchInput" placeholder="🔍 Buscar por nombre, barrio o dirección..."
+          class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white mb-3 focus:outline-none focus:border-emerald-500" />
+
+        <div id="placesList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+          <!-- Items rendered here -->
+        </div>
+      </section>
+
+      <!-- Live JSON Card -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg flex flex-col flex-1">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-200">Vista Previa JSON en Vivo</h2>
+          <button onclick="copyJSON()" id="copyBtn"
+            class="text-xs bg-slate-800 hover:bg-slate-700 text-emerald-400 px-3 py-1.5 rounded-md border border-slate-700 transition">
+            Copiar JSON
+          </button>
+        </div>
+        <pre id="jsonOutput" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-emerald-300 overflow-auto max-h-64 font-mono"></pre>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Modal for Pasting JSON -->
+  <div id="pasteModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-50 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-lg w-full p-5 shadow-2xl">
+      <h3 class="text-base font-semibold text-white mb-2">Pegar Arreglo JSON</h3>
+      <p class="text-xs text-slate-400 mb-3">Pegá un arreglo JSON válido para agregar o reemplazar tus comercios actuales.</p>
+      <textarea id="pasteTextarea" rows="7" placeholder='[{"nombre": "...", "direccion": "...", "lat": -34.85, "lng": -56.15, "precision": "Exacta"}]'
+        class="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-xs font-mono text-emerald-300 focus:outline-none focus:border-emerald-500 mb-4"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="closePasteModal()" class="px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 rounded-lg">Cancelar</button>
+        <button onclick="importPastedJSON(false)" class="px-3 py-1.5 text-xs bg-slate-700 hover:bg-slate-600 text-white rounded-lg">Reemplazar todo</button>
+        <button onclick="importPastedJSON(true)" class="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg">Sumar a la lista</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let deferredPrompt;
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installPwaBtn').classList.remove('hidden');
+    });
+
+    async function installPWA() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        document.getElementById('installPwaBtn').classList.add('hidden');
+      }
+      deferredPrompt = null;
+    }
+
+    const STORAGE_KEY = 'gestor_comercios_data_v1';
+    let comercios = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    let map, markersLayer, tempMarker, userMarker, userAccuracyCircle;
+
+    function initMap() {
+      map = L.map('map').setView([-34.85, -56.15], 11);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+
+      map.on('click', function(e) {
+        const lat = parseFloat(e.latlng.lat.toFixed(6));
+        const lng = parseFloat(e.latlng.lng.toFixed(6));
+        setFormCoords(lat, lng);
+
+        if (tempMarker) map.removeLayer(tempMarker);
+        tempMarker = L.marker([lat, lng]).addTo(map)
+          .bindPopup(`<b>Punto seleccionado</b><br>${lat}, ${lng}`).openPopup();
+      });
+    }
+
+    function setFormCoords(lat, lng) {
+      document.getElementById('lat').value = lat;
+      document.getElementById('lng').value = lng;
+      document.getElementById('coordsPaste').value = `${lat}, ${lng}`;
+    }
+
+    function showUserOnMap(lat, lng, accuracy, sourceLabel) {
+      const statusEl = document.getElementById('locationStatus');
+      const iconEl = document.getElementById('locateIcon');
+      const bannerEl = document.getElementById('gpsHelpBanner');
+
+      bannerEl.classList.add('hidden');
+      iconEl.classList.remove('animate-spin', 'text-slate-700', 'text-rose-500');
+      iconEl.classList.add('text-sky-600');
+
+      statusEl.textContent = accuracy
+        ? `${sourceLabel} (±${Math.round(accuracy)} m)`
+        : `${sourceLabel}`;
+      statusEl.className = 'text-xs text-emerald-400';
+
+      if (userMarker) map.removeLayer(userMarker);
+      if (userAccuracyCircle) map.removeLayer(userAccuracyCircle);
+
+      if (accuracy) {
+        userAccuracyCircle = L.circle([lat, lng], {
+          radius: accuracy,
+          color: '#2563eb',
+          fillColor: '#3b82f6',
+          fillOpacity: 0.15,
+          weight: 1
+        }).addTo(map);
+      }
+
+      const blueDotIcon = L.divIcon({
+        className: 'custom-user-location',
+        html: `
+          <div style="position:relative; width:22px; height:22px; display:flex; align-items:center; justify-content:center;">
+            <span class="user-dot-pulse" style="position:absolute; width:22px; height:22px; border-radius:50%; background:#3b82f6;"></span>
+            <span style="position:relative; width:14px; height:14px; border-radius:50%; background:#2563eb; border:2.5px solid #ffffff; box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>
+          </div>
+        `,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
+
+      userMarker = L.marker([lat, lng], { icon: blueDotIcon }).addTo(map)
+        .bindPopup(`
+          <div style="text-align:center;">
+            <b>📍 ${sourceLabel}</b><br>
+            <span style="font-size:11px; color:#475569;">${lat}, ${lng}</span><br>
+            <button type="button" onclick="useCurrentLocationInForm(${lat}, ${lng}, '${accuracy && accuracy < 150 ? 'Exacta' : 'Aproximada'}')"
+              style="margin-top:6px; background:#059669; color:white; border:none; padding:5px 10px; border-radius:4px; font-size:11px; cursor:pointer;">
+              Usar en formulario
+            </button>
+          </div>
+        `).openPopup();
+
+      map.flyTo([lat, lng], accuracy && accuracy > 500 ? 14 : 16, { duration: 1 });
+    }
+
+    function showLocationDiagnostic(code, rawMessage) {
+      const statusEl = document.getElementById('locationStatus');
+      const iconEl = document.getElementById('locateIcon');
+      const bannerEl = document.getElementById('gpsHelpBanner');
+      const detailEl = document.getElementById('gpsErrorDetail');
+      const hintEl = document.getElementById('gpsErrorHint');
+
+      iconEl.classList.remove('animate-spin', 'text-sky-600', 'text-slate-700');
+      iconEl.classList.add('text-rose-500');
+      statusEl.className = 'text-xs text-rose-400';
+      bannerEl.classList.remove('hidden');
+
+      const proto = window.location.protocol;
+      const isInsecureContext = !window.isSecureContext;
+
+      if (isInsecureContext || proto === 'file:' || proto === 'content:') {
+        statusEl.textContent = 'Bloqueado (archivo local)';
+        detailEl.textContent = `⚠️ El navegador bloqueó el GPS (Protocolo: ${proto})`;
+        hintEl.innerHTML = 'Al abrir un archivo local sin HTTPS, el navegador bloquea el GPS. Tocá <b>"Centrar por Red (Datos/Wi-Fi)"</b> o abrí la aplicación desde tu enlace de GitHub Pages.';
+      } else if (code === 1) {
+        statusEl.textContent = 'Permiso denegado';
+        detailEl.textContent = '⚠️ Permiso de ubicación bloqueado';
+        hintEl.innerHTML = 'Activá el permiso de <b>Ubicación</b> para el navegador en los ajustes de tu dispositivo o usá el botón naranja de abajo.';
+      } else {
+        statusEl.textContent = 'Sin respuesta del GPS';
+        detailEl.textContent = `⚠️ Error GPS (${rawMessage || 'Sin señal'})`;
+        hintEl.innerHTML = 'Verificá que la <b>Ubicación (GPS)</b> esté encendida en tu dispositivo, o tocá el botón naranja de abajo para ubicarte por red.';
+      }
+    }
+
+    function locateUser() {
+      const statusEl = document.getElementById('locationStatus');
+      const iconEl = document.getElementById('locateIcon');
+
+      if (!navigator.geolocation) {
+        showLocationDiagnostic(2, 'API no disponible');
+        return;
+      }
+
+      statusEl.textContent = 'Buscando ubicación...';
+      statusEl.className = 'text-xs text-sky-400 animate-pulse';
+      iconEl.classList.remove('text-rose-500', 'text-slate-700');
+      iconEl.classList.add('text-sky-600', 'animate-spin');
+
+      navigator.geolocation.getCurrentPosition(
+        function(pos) {
+          const lat = parseFloat(pos.coords.latitude.toFixed(6));
+          const lng = parseFloat(pos.coords.longitude.toFixed(6));
+          showUserOnMap(lat, lng, pos.coords.accuracy, 'Tu ubicación GPS');
+        },
+        function(err) {
+          if (!window.isSecureContext || window.location.protocol === 'file:' || window.location.protocol === 'content:') {
+            locateByIP(true);
+            return;
+          }
+
+          if (err.code === 2 || err.code === 3) {
+            navigator.geolocation.getCurrentPosition(
+              function(posFallback) {
+                const lat = parseFloat(posFallback.coords.latitude.toFixed(6));
+                const lng = parseFloat(posFallback.coords.longitude.toFixed(6));
+                showUserOnMap(lat, lng, posFallback.coords.accuracy, 'Tu ubicación (Red)');
+              },
+              function(errFallback) {
+                showLocationDiagnostic(errFallback.code, errFallback.message);
+              },
+              { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+            );
+          } else {
+            showLocationDiagnostic(err.code, err.message);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+      );
+    }
+
+    async function locateByIP(fromAutoFallback = false) {
+      const statusEl = document.getElementById('locationStatus');
+      const iconEl = document.getElementById('locateIcon');
+      statusEl.textContent = fromAutoFallback ? 'Ubicando por red...' : 'Consultando ubicación por red...';
+      statusEl.className = 'text-xs text-sky-400 animate-pulse';
+      iconEl.classList.remove('text-rose-500', 'text-slate-700');
+      iconEl.classList.add('text-sky-600', 'animate-spin');
+
+      const providers = [
+        async () => {
+          const r = await fetch('https://ipwho.is/');
+          const d = await r.json();
+          if (d && d.success && d.latitude && d.longitude) {
+            return { lat: d.latitude, lng: d.longitude, city: d.city || d.region || 'Red' };
+          }
+          throw new Error('ipwho failed');
+        },
+        async () => {
+          const r = await fetch('https://get.geojs.io/v1/ip/geo.json');
+          const d = await r.json();
+          if (d && d.latitude && d.longitude) {
+            return { lat: parseFloat(d.latitude), lng: parseFloat(d.longitude), city: d.city || d.region || 'Red' };
+          }
+          throw new Error('geojs failed');
+        },
+        async () => {
+          const r = await fetch('https://ipapi.co/json/');
+          const d = await r.json();
+          if (d && d.latitude && d.longitude) {
+            return { lat: d.latitude, lng: d.longitude, city: d.city || d.region || 'Red' };
+          }
+          throw new Error('ipapi failed');
+        }
+      ];
+
+      for (const provider of providers) {
+        try {
+          const loc = await provider();
+          const lat = parseFloat(Number(loc.lat).toFixed(6));
+          const lng = parseFloat(Number(loc.lng).toFixed(6));
+          showUserOnMap(lat, lng, 1200, `Ubicación por Red (${loc.city})`);
+          return;
+        } catch (e) {}
+      }
+
+      iconEl.classList.remove('animate-spin', 'text-sky-600');
+      iconEl.classList.add('text-rose-500');
+      statusEl.textContent = 'Sin conexión a internet';
+      statusEl.className = 'text-xs text-rose-400';
+      showLocationDiagnostic(2, 'No se pudo contactar a los servidores de ubicación');
+    }
+
+    function useCurrentLocationInForm(lat, lng, prec) {
+      setFormCoords(lat, lng);
+      document.getElementById('precision').value = prec || 'Exacta';
+      if (userMarker) userMarker.closePopup();
+      document.getElementById('nombre').focus();
+    }
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(comercios));
+      renderAll();
+    }
+
+    function renderAll() {
+      const query = document.getElementById('searchInput').value.toLowerCase().trim();
+      const filtered = comercios
+        .map((item, originalIndex) => ({ ...item, originalIndex }))
+        .filter(item =>
+          item.nombre.toLowerCase().includes(query) ||
+          item.direccion.toLowerCase().includes(query)
+        );
+
+      document.getElementById('countBadge').textContent = filtered.length;
+
+      const listEl = document.getElementById('placesList');
+      if (comercios.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">No hay comercios cargados.<br>Agregá uno desde el formulario o importá tu archivo .JSON.</p>`;
+      } else if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-6">No se encontraron coincidencias para tu búsqueda.</p>`;
+      } else {
+        listEl.innerHTML = filtered.map(item => `
+          <div class="bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-lg p-3 flex items-start justify-between gap-3 transition">
+            <div class="cursor-pointer flex-1" onclick="focusPlace(${item.lat}, ${item.lng})">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-semibold text-white">${escapeHTML(item.nombre)}</h3>
+                <span class="text-[10px] px-1.5 py-0.5 rounded ${item.precision === 'Exacta' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-amber-950 text-amber-400 border border-amber-800'}">
+                  ${escapeHTML(item.precision)}
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">${escapeHTML(item.direccion)}</p>
+              <p class="text-[11px] font-mono text-slate-500 mt-1">${item.lat}, ${item.lng}</p>
+            </div>
+            <div class="flex flex-col gap-1.5 shrink-0">
+              <a href="https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}" target="_blank"
+                class="text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-400 px-2 py-1 rounded text-center">
+                Maps ↗
+              </a>
+              <div class="flex gap-1">
+                <button onclick="editPlace(${item.originalIndex})" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2 py-1 rounded">Editar</button>
+                <button onclick="deletePlace(${item.originalIndex})" class="text-[11px] bg-slate-800 hover:bg-rose-950 text-rose-400 px-2 py-1 rounded">✕</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      markersLayer.clearLayers();
+      filtered.forEach(item => {
+        L.marker([item.lat, item.lng])
+          .bindPopup(`<b>${escapeHTML(item.nombre)}</b><br><span style="font-size:12px">${escapeHTML(item.direccion)}</span>`)
+          .addTo(markersLayer);
+      });
+
+      document.getElementById('jsonOutput').textContent = JSON.stringify(comercios, null, 2);
+    }
+
+    function focusPlace(lat, lng) {
+      map.flyTo([lat, lng], 16, { duration: 0.8 });
+    }
+
+    document.getElementById('coordsPaste').addEventListener('input', function(e) {
+      const val = e.target.value.trim();
+      const match = val.match(/(-?\d+\.\d+)\s*[,;\s]\s*(-?\d+\.\d+)/);
+      if (match) {
+        document.getElementById('lat').value = parseFloat(match[1]);
+        document.getElementById('lng').value = parseFloat(match[2]);
+      }
+    });
+
+    document.getElementById('placeForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const nombre = document.getElementById('nombre').value.trim();
+      const direccion = document.getElementById('direccion').value.trim();
+      const lat = parseFloat(document.getElementById('lat').value);
+      const lng = parseFloat(document.getElementById('lng').value);
+      const precision = document.getElementById('precision').value;
+      const editIndex = parseInt(document.getElementById('editIndex').value);
+
+      const entry = { nombre, direccion, lat, lng, precision };
+
+      if (editIndex >= 0) {
+        comercios[editIndex] = entry;
+      } else {
+        comercios.push(entry);
+      }
+
+      if (tempMarker) {
+        map.removeLayer(tempMarker);
+        tempMarker = null;
+      }
+
+      resetForm();
+      saveData();
+      focusPlace(lat, lng);
+    });
+
+    function editPlace(index) {
+      const item = comercios[index];
+      document.getElementById('editIndex').value = index;
+      document.getElementById('nombre').value = item.nombre;
+      document.getElementById('direccion').value = item.direccion;
+      setFormCoords(item.lat, item.lng);
+      document.getElementById('precision').value = item.precision;
+
+      document.getElementById('formTitle').textContent = 'Editando Comercio';
+      document.getElementById('submitBtn').textContent = 'Actualizar Comercio';
+      document.getElementById('cancelEditBtn').classList.remove('hidden');
+      focusPlace(item.lat, item.lng);
+    }
+
+    function resetForm() {
+      document.getElementById('placeForm').reset();
+      document.getElementById('editIndex').value = '-1';
+      document.getElementById('formTitle').textContent = 'Agregar Nuevo Comercio';
+      document.getElementById('submitBtn').textContent = 'Guardar Comercio';
+      document.getElementById('cancelEditBtn').classList.add('hidden');
+    }
+
+    function deletePlace(index) {
+      comercios.splice(index, 1);
+      saveData();
+    }
+
+    function clearAllPlaces() {
+      if (comercios.length === 0) return;
+      if (confirm('¿Seguro que querés vaciar toda la lista actual?')) {
+        comercios = [];
+        saveData();
+      }
+    }
+
+    function copyJSON() {
+      navigator.clipboard.writeText(JSON.stringify(comercios, null, 2));
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = '¡Copiado!';
+      setTimeout(() => btn.textContent = 'Copiar JSON', 1500);
+    }
+
+    function downloadJSON() {
+      const blob = new Blob([JSON.stringify(comercios, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'comercios.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('importFile').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const parsed = JSON.parse(evt.target.result);
+          if (Array.isArray(parsed)) {
+            comercios = [...comercios, ...parsed];
+            saveData();
+            alert(`Se importaron ${parsed.length} comercios.`);
+          } else {
+            alert('El archivo debe contener un arreglo JSON [...].');
+          }
+        } catch (err) {
+          alert('Error al leer el archivo JSON.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    function openPasteModal() {
+      document.getElementById('pasteModal').classList.remove('hidden');
+      document.getElementById('pasteModal').classList.add('flex');
+    }
+
+    function closePasteModal() {
+      document.getElementById('pasteModal').classList.add('hidden');
+      document.getElementById('pasteModal').classList.remove('flex');
+      document.getElementById('pasteTextarea').value = '';
+    }
+
+    function importPastedJSON(append) {
+      try {
+        const parsed = JSON.parse(document.getElementById('pasteTextarea').value.trim());
+        if (!Array.isArray(parsed)) throw new Error();
+        comercios = append ? [...comercios, ...parsed] : parsed;
+        saveData();
+        closePasteModal();
+      } catch (e) {
+        alert('JSON inválido. Asegurate de pegar un arreglo [ { ... } ].');
+      }
+    }
+
+    function escapeHTML(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[m]));
+    }
+
+    document.getElementById('searchInput').addEventListener('input', renderAll);
+
+    initMap();
+    renderAll();
+  </script>
+</body>
+</html>
