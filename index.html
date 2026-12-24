@@ -16,7 +16,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
-    #map { height: 340px; width: 100%; border-radius: 0.75rem; z-index: 10; }
+    #map { height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; }
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #1e293b; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
@@ -39,7 +39,7 @@
       <h1 class="text-xl font-bold text-emerald-400 flex items-center gap-2">
         <span>📍</span> Gestor Visual de Comercios
       </h1>
-      <p class="text-xs text-slate-400">App PWA • Coordenadas, Mapa y Exportación JSON</p>
+      <p class="text-xs text-slate-400">App PWA • Autodetección de Locales, GPS y Exportación JSON</p>
     </div>
     <div class="flex flex-wrap gap-2">
       <button id="installPwaBtn" onclick="installPWA()" class="hidden bg-sky-600 hover:bg-sky-500 text-white font-medium text-sm px-3 py-2 rounded-lg shadow transition flex items-center gap-1.5">
@@ -64,10 +64,68 @@
     <!-- Left Column: Form + Map -->
     <div class="lg:col-span-6 flex flex-col gap-6">
       
+      <!-- Map Card (First on mobile for quick visual capture, or stacked cleanly) -->
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-200">Mapa Interactivo</h2>
+          <span id="locationStatus" class="text-xs text-slate-400">Tocá un local en el mapa para detectarlo</span>
+        </div>
+
+        <!-- Map Search Bar -->
+        <div class="relative mb-2.5">
+          <div class="flex gap-1.5">
+            <input type="text" id="mapSearchInput" placeholder="🔎 Buscar comercio, calle o zona en el mapa..."
+              class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500" />
+            <button type="button" onclick="searchPlaceOnMap()" id="mapSearchBtn"
+              class="bg-sky-600 hover:bg-sky-500 text-white px-3 py-2 rounded-lg text-xs font-medium transition shrink-0">
+              Buscar
+            </button>
+          </div>
+          <!-- Dropdown results -->
+          <div id="mapSearchResults" class="hidden absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-800"></div>
+        </div>
+
+        <!-- Diagnostic & Fallback Banner -->
+        <div id="gpsHelpBanner" class="hidden mb-2.5 bg-amber-950/80 border border-amber-700 rounded-lg p-3 text-xs text-amber-100 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <p id="gpsErrorDetail" class="font-semibold text-amber-300">Diagnóstico de ubicación</p>
+            <button type="button" onclick="document.getElementById('gpsHelpBanner').classList.add('hidden')" class="text-amber-400 hover:text-white px-1">✕</button>
+          </div>
+          <p id="gpsErrorHint" class="text-[11px] text-amber-200 leading-relaxed"></p>
+          <div class="pt-1 flex flex-wrap gap-2">
+            <button type="button" onclick="locateUser()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded text-[11px] font-medium transition shadow">
+              🛰️ Calibrar GPS Satelital
+            </button>
+            <button type="button" onclick="locateByIP()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded text-[11px] border border-slate-600 transition">
+              🌐 Usar ubicación aproximada por Red
+            </button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <div id="map"></div>
+          <!-- Google Maps-style Locate Me Button -->
+          <button type="button" id="locateBtn" onclick="locateUser()" title="Mi ubicación actual (GPS)"
+            class="absolute bottom-4 right-3 z-20 bg-white hover:bg-slate-100 active:bg-slate-200 text-slate-700 w-11 h-11 rounded-full shadow-lg border border-slate-300 flex items-center justify-center transition focus:outline-none">
+            <svg id="locateIcon" class="w-5 h-5 text-slate-700 transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v3"></path>
+              <path d="M12 19v3"></path>
+              <path d="M2 12h3"></path>
+              <path d="M19 12h3"></path>
+              <circle cx="12" cy="12" r="7"></circle>
+            </svg>
+          </button>
+        </div>
+      </section>
+
       <!-- Form Card -->
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg">
         <div class="flex items-center justify-between mb-4">
-          <h2 id="formTitle" class="text-base font-semibold text-slate-100">Agregar Nuevo Comercio</h2>
+          <div class="flex items-center gap-2">
+            <h2 id="formTitle" class="text-base font-semibold text-slate-100">Agregar Nuevo Comercio</h2>
+            <span id="autoDetectBadge" class="hidden text-[10px] bg-sky-950 text-sky-300 border border-sky-700 px-2 py-0.5 rounded-full animate-pulse">Detectando...</span>
+          </div>
           <button id="cancelEditBtn" onclick="resetForm()" class="hidden text-xs text-rose-400 hover:underline">Cancelar edición</button>
         </div>
         
@@ -81,8 +139,8 @@
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-slate-400 mb-1">Dirección o Plus Code *</label>
-            <input type="text" id="direccion" required placeholder="Ej: Calle, Número o Plus Code"
+            <label class="block text-xs font-medium text-slate-400 mb-1">Dirección o Referencia *</label>
+            <input type="text" id="direccion" required placeholder="Ej: Calle, Número o Barrio"
               class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
           </div>
 
@@ -122,47 +180,6 @@
         </form>
       </section>
 
-      <!-- Map Card -->
-      <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-semibold text-slate-200">Mapa Interactivo</h2>
-          <span id="locationStatus" class="text-xs text-slate-400">Tocá el mapa o el botón de ubicación</span>
-        </div>
-
-        <!-- Diagnostic & Fallback Banner -->
-        <div id="gpsHelpBanner" class="hidden mb-2.5 bg-amber-950/80 border border-amber-700 rounded-lg p-3 text-xs text-amber-100 space-y-2">
-          <div class="flex items-start justify-between gap-2">
-            <p id="gpsErrorDetail" class="font-semibold text-amber-300">Diagnóstico de ubicación</p>
-            <button type="button" onclick="document.getElementById('gpsHelpBanner').classList.add('hidden')" class="text-amber-400 hover:text-white px-1">✕</button>
-          </div>
-          <p id="gpsErrorHint" class="text-[11px] text-amber-200 leading-relaxed"></p>
-          <div class="pt-1 flex flex-wrap gap-2">
-            <button type="button" onclick="locateByIP()" class="bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded text-[11px] font-medium transition shadow">
-              🌐 Centrar por Red (Datos/Wi-Fi)
-            </button>
-            <button type="button" onclick="locateUser()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded text-[11px] border border-slate-600 transition">
-              🔄 Reintentar
-            </button>
-          </div>
-        </div>
-
-        <div class="relative">
-          <div id="map"></div>
-          <!-- Google Maps-style Locate Me Button -->
-          <button type="button" id="locateBtn" onclick="locateUser()" title="Mi ubicación actual"
-            class="absolute bottom-4 right-3 z-20 bg-white hover:bg-slate-100 active:bg-slate-200 text-slate-700 w-11 h-11 rounded-full shadow-lg border border-slate-300 flex items-center justify-center transition focus:outline-none">
-            <svg id="locateIcon" class="w-5 h-5 text-slate-700 transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M12 2v3"></path>
-              <path d="M12 19v3"></path>
-              <path d="M2 12h3"></path>
-              <path d="M19 12h3"></path>
-              <circle cx="12" cy="12" r="7"></circle>
-            </svg>
-          </button>
-        </div>
-      </section>
-
     </div>
 
     <!-- Right Column: Search/List + Live JSON -->
@@ -177,7 +194,7 @@
           <button onclick="clearAllPlaces()" class="text-xs text-slate-400 hover:text-rose-400 transition">Vaciar lista</button>
         </div>
 
-        <input type="text" id="searchInput" placeholder="🔍 Buscar por nombre, barrio o dirección..."
+        <input type="text" id="searchInput" placeholder="🔍 Filtrar mis comercios guardados..."
           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white mb-3 focus:outline-none focus:border-emerald-500" />
 
         <div id="placesList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
@@ -242,6 +259,9 @@
     const STORAGE_KEY = 'gestor_comercios_data_v1';
     let comercios = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
     let map, markersLayer, tempMarker, userMarker, userAccuracyCircle;
+    let activeWatchId = null;
+    let watchTimeoutId = null;
+    let bestAccuracy = Infinity;
 
     function initMap() {
       map = L.map('map').setView([-34.85, -56.15], 11);
@@ -254,11 +274,7 @@
       map.on('click', function(e) {
         const lat = parseFloat(e.latlng.lat.toFixed(6));
         const lng = parseFloat(e.latlng.lng.toFixed(6));
-        setFormCoords(lat, lng);
-
-        if (tempMarker) map.removeLayer(tempMarker);
-        tempMarker = L.marker([lat, lng]).addTo(map)
-          .bindPopup(`<b>Punto seleccionado</b><br>${lat}, ${lng}`).openPopup();
+        selectMapPointAndDetect(lat, lng, 'Exacta');
       });
     }
 
@@ -268,19 +284,224 @@
       document.getElementById('coordsPaste').value = `${lat}, ${lng}`;
     }
 
-    function showUserOnMap(lat, lng, accuracy, sourceLabel) {
+    // Reverse Geocoding + Nearby POI lookup using OpenStreetMap (Nominatim + Overpass fallback)
+    async function selectMapPointAndDetect(lat, lng, precisionVal = 'Exacta', presetName = null, presetAddress = null) {
+      setFormCoords(lat, lng);
+      document.getElementById('precision').value = precisionVal;
+
+      if (tempMarker) map.removeLayer(tempMarker);
+      tempMarker = L.marker([lat, lng]).addTo(map)
+        .bindPopup(`<div style="text-align:center;"><b>🔍 Buscando datos del lugar...</b><br><span style="font-size:11px;">${lat}, ${lng}</span></div>`)
+        .openPopup();
+
+      if (presetName || presetAddress) {
+        if (presetName) document.getElementById('nombre').value = presetName;
+        if (presetAddress) document.getElementById('direccion').value = presetAddress;
+        tempMarker.setPopupContent(`
+          <div style="text-align:center;">
+            <b>📍 ${escapeHTML(presetName || 'Punto seleccionado')}</b><br>
+            <span style="font-size:11px; color:#475569;">${escapeHTML(presetAddress || `${lat}, ${lng}`)}</span>
+          </div>
+        `).openPopup();
+        return;
+      }
+
+      const badge = document.getElementById('autoDetectBadge');
+      badge.classList.remove('hidden');
+
+      try {
+        // 1. Query Nominatim reverse geocoding at zoom 18 (building/POI level)
+        const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&namedetails=1`;
+        const res = await fetch(nomUrl, { headers: { 'Accept-Language': 'es' } });
+        const data = await res.json();
+
+        let detectedName = '';
+        let detectedAddress = '';
+
+        if (data && !data.error) {
+          const addr = data.address || {};
+          // Extract POI / Shop / Amenity / Building name if available
+          detectedName =
+            (data.namedetails && (data.namedetails['name:es'] || data.namedetails.name)) ||
+            data.name ||
+            addr.shop ||
+            addr.amenity ||
+            addr.supermarket ||
+            addr.convenience ||
+            addr.restaurant ||
+            addr.cafe ||
+            addr.pharmacy ||
+            addr.building ||
+            '';
+
+          // Build clean street + number + locality address
+          const road = addr.road || addr.pedestrian || addr.highway || '';
+          const house = addr.house_number ? ` ${addr.house_number}` : '';
+          const locality = addr.suburb || addr.neighbourhood || addr.city_district || addr.town || addr.village || addr.city || '';
+          const state = addr.state || '';
+
+          const parts = [];
+          if (road) parts.push(`${road}${house}`);
+          if (locality) parts.push(locality);
+          if (state && state !== locality) parts.push(state);
+          detectedAddress = parts.join(', ');
+        }
+
+        // 2. If Nominatim only found the street (no business name), check Overpass API within 25 meters for named shops/amenities
+        if (!detectedName) {
+          try {
+            const overpassQuery = `[out:json][timeout:4];(node(around:25,${lat},${lng})["name"]["shop"];node(around:25,${lat},${lng})["name"]["amenity"];way(around:25,${lat},${lng})["name"]["shop"];way(around:25,${lat},${lng})["name"]["amenity"];);out center 1;`;
+            const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
+              method: 'POST',
+              body: overpassQuery
+            });
+            const ovData = await ovRes.json();
+            if (ovData && ovData.elements && ovData.elements.length > 0) {
+              const el = ovData.elements[0];
+              if (el.tags && el.tags.name) {
+                detectedName = el.tags.name;
+              }
+            }
+          } catch (ovErr) {}
+        }
+
+        // Populate form fields cleanly
+        const nombreInput = document.getElementById('nombre');
+        const dirInput = document.getElementById('direccion');
+
+        if (detectedName) {
+          nombreInput.value = detectedName;
+        } else {
+          nombreInput.value = '';
+          nombreInput.placeholder = 'No registrado en mapa • Escribí el nombre';
+        }
+
+        if (detectedAddress) {
+          dirInput.value = detectedAddress;
+        }
+
+        const popupTitle = detectedName ? `🏪 ${escapeHTML(detectedName)}` : '📍 Punto seleccionado';
+        const popupSub = detectedAddress ? escapeHTML(detectedAddress) : `${lat}, ${lng}`;
+        tempMarker.setPopupContent(`
+          <div style="text-align:center;">
+            <b>${popupTitle}</b><br>
+            <span style="font-size:11px; color:#475569;">${popupSub}</span><br>
+            <span style="font-size:10px; color:#64748b;">${lat}, ${lng}</span>
+          </div>
+        `).openPopup();
+
+        if (!detectedName) {
+          nombreInput.focus();
+        }
+      } catch (err) {
+        tempMarker.setPopupContent(`<b>Punto seleccionado</b><br>${lat}, ${lng}`).openPopup();
+      } finally {
+        badge.classList.add('hidden');
+      }
+    }
+
+    // Search places/businesses directly on the map
+    async function searchPlaceOnMap() {
+      const input = document.getElementById('mapSearchInput');
+      const resultsBox = document.getElementById('mapSearchResults');
+      const btn = document.getElementById('mapSearchBtn');
+      const q = input.value.trim();
+      if (!q) return;
+
+      btn.textContent = '...';
+      resultsBox.innerHTML = `<div class="p-3 text-xs text-slate-400">Buscando "${escapeHTML(q)}"...</div>`;
+      resultsBox.classList.remove('hidden');
+
+      try {
+        // Bias search toward current map viewbox
+        const bounds = map.getBounds();
+        const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&viewbox=${viewbox}&bounded=0&limit=6&addressdetails=1`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'es' } });
+        const results = await res.json();
+
+        if (!results || results.length === 0) {
+          resultsBox.innerHTML = `<div class="p-3 text-xs text-slate-400">Sin resultados. Probá agregando la ciudad o barrio.</div>`;
+        } else {
+          resultsBox.innerHTML = results.map((r, idx) => {
+            const name = r.name || r.display_name.split(',')[0];
+            const cleanAddr = r.display_name.split(',').slice(1, 4).join(',').trim();
+            return `
+              <button type="button" onclick="pickSearchResult(${r.lat}, ${r.lon}, '${escapeAttr(name)}', '${escapeAttr(cleanAddr || r.display_name)}')"
+                class="w-full text-left px-3 py-2.5 hover:bg-slate-800 transition block">
+                <p class="text-xs font-semibold text-emerald-400">${escapeHTML(name)}</p>
+                <p class="text-[11px] text-slate-400 truncate">${escapeHTML(r.display_name)}</p>
+              </button>
+            `;
+          }).join('');
+        }
+      } catch (e) {
+        resultsBox.innerHTML = `<div class="p-3 text-xs text-rose-400">Error de conexión al buscar.</div>`;
+      } finally {
+        btn.textContent = 'Buscar';
+      }
+    }
+
+    function pickSearchResult(latStr, lonStr, name, addr) {
+      const lat = parseFloat(parseFloat(latStr).toFixed(6));
+      const lng = parseFloat(parseFloat(lonStr).toFixed(6));
+      document.getElementById('mapSearchResults').classList.add('hidden');
+      map.flyTo([lat, lng], 17, { duration: 0.8 });
+      selectMapPointAndDetect(lat, lng, 'Exacta', name, addr);
+    }
+
+    document.getElementById('mapSearchInput').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        searchPlaceOnMap();
+      }
+    });
+
+    document.addEventListener('click', function(e) {
+      const box = document.getElementById('mapSearchResults');
+      const input = document.getElementById('mapSearchInput');
+      const btn = document.getElementById('mapSearchBtn');
+      if (!box.contains(e.target) && e.target !== input && e.target !== btn) {
+        box.classList.add('hidden');
+      }
+    });
+
+    function stopGpsWatch() {
+      if (activeWatchId !== null) {
+        navigator.geolocation.clearWatch(activeWatchId);
+        activeWatchId = null;
+      }
+      if (watchTimeoutId !== null) {
+        clearTimeout(watchTimeoutId);
+        watchTimeoutId = null;
+      }
+    }
+
+    function showUserOnMap(lat, lng, accuracy, sourceLabel, isRefining = false) {
       const statusEl = document.getElementById('locationStatus');
       const iconEl = document.getElementById('locateIcon');
       const bannerEl = document.getElementById('gpsHelpBanner');
 
-      bannerEl.classList.add('hidden');
-      iconEl.classList.remove('animate-spin', 'text-slate-700', 'text-rose-500');
-      iconEl.classList.add('text-sky-600');
+      if (!isRefining) {
+        iconEl.classList.remove('animate-spin', 'text-slate-700', 'text-rose-500');
+        iconEl.classList.add('text-sky-600');
+      }
 
-      statusEl.textContent = accuracy
-        ? `${sourceLabel} (±${Math.round(accuracy)} m)`
-        : `${sourceLabel}`;
-      statusEl.className = 'text-xs text-emerald-400';
+      const accText = accuracy ? ` (±${Math.round(accuracy)} m)` : '';
+      statusEl.textContent = isRefining
+        ? `Afinando satélite${accText}...`
+        : `${sourceLabel}${accText}`;
+      statusEl.className = accuracy && accuracy <= 50
+        ? 'text-xs text-emerald-400 font-medium'
+        : 'text-xs text-amber-300';
+
+      if (accuracy && accuracy > 150 && !isRefining) {
+        bannerEl.classList.remove('hidden');
+        document.getElementById('gpsErrorDetail').textContent = `⚠️ Señal aproximada por antena/Wi-Fi (±${Math.round(accuracy)} m)`;
+        document.getElementById('gpsErrorHint').innerHTML = 'Tu teléfono devolvió una ubicación aproximada en lugar de satélite. Activá <b>"Precisión de ubicación de Google"</b> en Android o tocá <b>"Calibrar GPS Satelital"</b>.';
+      } else {
+        bannerEl.classList.add('hidden');
+      }
 
       if (userMarker) map.removeLayer(userMarker);
       if (userAccuracyCircle) map.removeLayer(userAccuracyCircle);
@@ -288,8 +509,8 @@
       if (accuracy) {
         userAccuracyCircle = L.circle([lat, lng], {
           radius: accuracy,
-          color: '#2563eb',
-          fillColor: '#3b82f6',
+          color: accuracy <= 50 ? '#10b981' : '#2563eb',
+          fillColor: accuracy <= 50 ? '#10b981' : '#3b82f6',
           fillOpacity: 0.15,
           weight: 1
         }).addTo(map);
@@ -307,22 +528,25 @@
         iconAnchor: [11, 11]
       });
 
+      const isExact = accuracy && accuracy <= 60;
       userMarker = L.marker([lat, lng], { icon: blueDotIcon }).addTo(map)
         .bindPopup(`
           <div style="text-align:center;">
             <b>📍 ${sourceLabel}</b><br>
-            <span style="font-size:11px; color:#475569;">${lat}, ${lng}</span><br>
-            <button type="button" onclick="useCurrentLocationInForm(${lat}, ${lng}, '${accuracy && accuracy < 150 ? 'Exacta' : 'Aproximada'}')"
+            <span style="font-size:11px; color:#475569;">${lat}, ${lng} ${accText}</span><br>
+            <button type="button" onclick="useCurrentLocationInForm(${lat}, ${lng}, '${isExact ? 'Exacta' : 'Aproximada'}')"
               style="margin-top:6px; background:#059669; color:white; border:none; padding:5px 10px; border-radius:4px; font-size:11px; cursor:pointer;">
-              Usar en formulario
+              Detectar local y usar
             </button>
           </div>
         `).openPopup();
 
-      map.flyTo([lat, lng], accuracy && accuracy > 500 ? 14 : 16, { duration: 1 });
+      const targetZoom = accuracy && accuracy > 500 ? 14 : (accuracy && accuracy > 100 ? 15 : 17);
+      map.flyTo([lat, lng], targetZoom, { duration: 0.8 });
     }
 
     function showLocationDiagnostic(code, rawMessage) {
+      stopGpsWatch();
       const statusEl = document.getElementById('locationStatus');
       const iconEl = document.getElementById('locateIcon');
       const bannerEl = document.getElementById('gpsHelpBanner');
@@ -334,21 +558,14 @@
       statusEl.className = 'text-xs text-rose-400';
       bannerEl.classList.remove('hidden');
 
-      const proto = window.location.protocol;
-      const isInsecureContext = !window.isSecureContext;
-
-      if (isInsecureContext || proto === 'file:' || proto === 'content:') {
-        statusEl.textContent = 'Bloqueado (archivo local)';
-        detailEl.textContent = `⚠️ El navegador bloqueó el GPS (Protocolo: ${proto})`;
-        hintEl.innerHTML = 'Al abrir un archivo local sin HTTPS, el navegador bloquea el GPS. Tocá <b>"Centrar por Red (Datos/Wi-Fi)"</b> o abrí la aplicación desde tu enlace de GitHub Pages.';
-      } else if (code === 1) {
+      if (code === 1) {
         statusEl.textContent = 'Permiso denegado';
         detailEl.textContent = '⚠️ Permiso de ubicación bloqueado';
-        hintEl.innerHTML = 'Activá el permiso de <b>Ubicación</b> para el navegador en los ajustes de tu dispositivo o usá el botón naranja de abajo.';
+        hintEl.innerHTML = 'Tocá el ícono del <b>candado / ajustes</b> junto a la barra de direcciones de Chrome/Brave y activá el permiso de <b>Ubicación</b>.';
       } else {
-        statusEl.textContent = 'Sin respuesta del GPS';
-        detailEl.textContent = `⚠️ Error GPS (${rawMessage || 'Sin señal'})`;
-        hintEl.innerHTML = 'Verificá que la <b>Ubicación (GPS)</b> esté encendida en tu dispositivo, o tocá el botón naranja de abajo para ubicarte por red.';
+        statusEl.textContent = 'Sin señal satelital';
+        detailEl.textContent = `⚠️ El GPS satelital no respondió (${rawMessage || 'Tiempo agotado'})`;
+        hintEl.innerHTML = 'Asegurate de tener la <b>Ubicación (GPS)</b> encendida en Android. Si estás bajo techo, acercate a una ventana y tocá <b>"Calibrar GPS Satelital"</b>.';
       }
     }
 
@@ -361,47 +578,77 @@
         return;
       }
 
-      statusEl.textContent = 'Buscando ubicación...';
+      stopGpsWatch();
+      bestAccuracy = Infinity;
+      let latestReading = null;
+
+      statusEl.textContent = 'Conectando con satélites GPS...';
       statusEl.className = 'text-xs text-sky-400 animate-pulse';
       iconEl.classList.remove('text-rose-500', 'text-slate-700');
       iconEl.classList.add('text-sky-600', 'animate-spin');
 
-      navigator.geolocation.getCurrentPosition(
+      activeWatchId = navigator.geolocation.watchPosition(
         function(pos) {
           const lat = parseFloat(pos.coords.latitude.toFixed(6));
           const lng = parseFloat(pos.coords.longitude.toFixed(6));
-          showUserOnMap(lat, lng, pos.coords.accuracy, 'Tu ubicación GPS');
+          const acc = pos.coords.accuracy || 999;
+
+          latestReading = { lat, lng, acc };
+
+          if (acc <= bestAccuracy) {
+            bestAccuracy = acc;
+            const isLocked = acc <= 35;
+            showUserOnMap(
+              lat,
+              lng,
+              acc,
+              isLocked ? 'GPS Satelital Exacto' : 'Ubicación GPS',
+              !isLocked
+            );
+
+            if (isLocked) {
+              stopGpsWatch();
+            }
+          }
         },
         function(err) {
-          if (!window.isSecureContext || window.location.protocol === 'file:' || window.location.protocol === 'content:') {
-            locateByIP(true);
-            return;
-          }
-
-          if (err.code === 2 || err.code === 3) {
-            navigator.geolocation.getCurrentPosition(
-              function(posFallback) {
-                const lat = parseFloat(posFallback.coords.latitude.toFixed(6));
-                const lng = parseFloat(posFallback.coords.longitude.toFixed(6));
-                showUserOnMap(lat, lng, posFallback.coords.accuracy, 'Tu ubicación (Red)');
-              },
-              function(errFallback) {
-                showLocationDiagnostic(errFallback.code, errFallback.message);
-              },
-              { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
-            );
-          } else {
+          if (!latestReading) {
             showLocationDiagnostic(err.code, err.message);
+          } else {
+            stopGpsWatch();
+            showUserOnMap(latestReading.lat, latestReading.lng, latestReading.acc, 'Ubicación GPS', false);
           }
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0
+        }
       );
+
+      watchTimeoutId = setTimeout(() => {
+        if (activeWatchId !== null) {
+          stopGpsWatch();
+          if (latestReading) {
+            showUserOnMap(
+              latestReading.lat,
+              latestReading.lng,
+              latestReading.acc,
+              latestReading.acc <= 60 ? 'GPS Satelital' : 'Ubicación aproximada',
+              false
+            );
+          } else {
+            showLocationDiagnostic(3, 'Tiempo de espera agotado');
+          }
+        }
+      }, 12000);
     }
 
-    async function locateByIP(fromAutoFallback = false) {
+    async function locateByIP() {
+      stopGpsWatch();
       const statusEl = document.getElementById('locationStatus');
       const iconEl = document.getElementById('locateIcon');
-      statusEl.textContent = fromAutoFallback ? 'Ubicando por red...' : 'Consultando ubicación por red...';
+      statusEl.textContent = 'Consultando ubicación por red...';
       statusEl.className = 'text-xs text-sky-400 animate-pulse';
       iconEl.classList.remove('text-rose-500', 'text-slate-700');
       iconEl.classList.add('text-sky-600', 'animate-spin');
@@ -422,14 +669,6 @@
             return { lat: parseFloat(d.latitude), lng: parseFloat(d.longitude), city: d.city || d.region || 'Red' };
           }
           throw new Error('geojs failed');
-        },
-        async () => {
-          const r = await fetch('https://ipapi.co/json/');
-          const d = await r.json();
-          if (d && d.latitude && d.longitude) {
-            return { lat: d.latitude, lng: d.longitude, city: d.city || d.region || 'Red' };
-          }
-          throw new Error('ipapi failed');
         }
       ];
 
@@ -438,23 +677,20 @@
           const loc = await provider();
           const lat = parseFloat(Number(loc.lat).toFixed(6));
           const lng = parseFloat(Number(loc.lng).toFixed(6));
-          showUserOnMap(lat, lng, 1200, `Ubicación por Red (${loc.city})`);
+          showUserOnMap(lat, lng, 1200, `Ubicación por Red (${loc.city})`, false);
           return;
         } catch (e) {}
       }
 
       iconEl.classList.remove('animate-spin', 'text-sky-600');
       iconEl.classList.add('text-rose-500');
-      statusEl.textContent = 'Sin conexión a internet';
+      statusEl.textContent = 'Error de red';
       statusEl.className = 'text-xs text-rose-400';
-      showLocationDiagnostic(2, 'No se pudo contactar a los servidores de ubicación');
     }
 
     function useCurrentLocationInForm(lat, lng, prec) {
-      setFormCoords(lat, lng);
-      document.getElementById('precision').value = prec || 'Exacta';
       if (userMarker) userMarker.closePopup();
-      document.getElementById('nombre').focus();
+      selectMapPointAndDetect(lat, lng, prec || 'Exacta');
     }
 
     function saveData() {
@@ -475,7 +711,7 @@
 
       const listEl = document.getElementById('placesList');
       if (comercios.length === 0) {
-        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">No hay comercios cargados.<br>Agregá uno desde el formulario o importá tu archivo .JSON.</p>`;
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">No hay comercios cargados.<br>Tocá un local en el mapa o agregalo desde el formulario.</p>`;
       } else if (filtered.length === 0) {
         listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-6">No se encontraron coincidencias para tu búsqueda.</p>`;
       } else {
@@ -572,6 +808,7 @@
     function resetForm() {
       document.getElementById('placeForm').reset();
       document.getElementById('editIndex').value = '-1';
+      document.getElementById('nombre').placeholder = 'Ej: Nombre del local';
       document.getElementById('formTitle').textContent = 'Agregar Nuevo Comercio';
       document.getElementById('submitBtn').textContent = 'Guardar Comercio';
       document.getElementById('cancelEditBtn').classList.add('hidden');
@@ -654,6 +891,10 @@
 
     function escapeHTML(str) {
       return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[m]));
+    }
+
+    function escapeAttr(str) {
+      return String(str).replace(/\/g, '\\').replace(/'/g, "\'").replace(/"/g, '&quot;');
     }
 
     document.getElementById('searchInput').addEventListener('input', renderAll);
