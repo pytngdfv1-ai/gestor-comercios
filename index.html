@@ -202,10 +202,12 @@
         <span>📋</span> Pegar JSON
       </button>
       <button onclick="downloadJSON()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm px-4 py-2 rounded-lg shadow transition flex items-center gap-1.5">
-        <span>⬇️</span> Descargar comercios.json
+        <span>⬇️</span> Descargar JSON
       </button>
     </div>
   </header>
+
+  <div id="backupBanner" class="hidden bg-amber-950 border-b border-amber-800 text-amber-200 text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2"></div>
 
   <!-- Main Grid -->
   <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -290,9 +292,15 @@
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-slate-400 mb-1">Dirección o Referencia *</label>
-            <input type="text" id="direccion" required placeholder="Ej: Calle, Número o Barrio"
+            <label class="block text-xs font-medium text-slate-400 mb-1">Dirección o Referencia (opcional)</label>
+            <input type="text" id="direccion" placeholder="Ej: Calle, Número o Barrio"
               class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1">Cliente en Caja y Visitas (opcional, si el nombre es otro)</label>
+            <input type="text" id="cliente" placeholder="Ej: nombre de la persona"
+              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-cyan-300 focus:outline-none focus:border-emerald-500" />
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -425,21 +433,50 @@
     let searchDebounceTimer = null;
 
     function isValidPlace(p) {
-      return p &&
-        typeof p.nombre === 'string' &&
-        typeof p.direccion === 'string' &&
-        typeof p.lat === 'number' && !isNaN(p.lat) && p.lat >= -90 && p.lat <= 90 &&
-        typeof p.lng === 'number' && !isNaN(p.lng) && p.lng >= -180 && p.lng <= 180;
+      if (!p || typeof p.nombre !== 'string' || !p.nombre.trim()) return false;
+      const lat = parseFloat(p.lat), lng = parseFloat(p.lng);
+      return !isNaN(lat) && lat >= -90 && lat <= 90 && !isNaN(lng) && lng >= -180 && lng <= 180 &&
+        (p.direccion === undefined || p.direccion === null || typeof p.direccion === 'string');
     }
 
     function normalizePlace(p) {
-      return {
+      const out = {
         nombre: p.nombre.trim(),
-        direccion: p.direccion.trim(),
+        direccion: (p.direccion || '').trim(),
         lat: parseFloat(p.lat),
         lng: parseFloat(p.lng),
         precision: p.precision === 'Aproximada' ? 'Aproximada' : 'Exacta'
       };
+      const cli = String(p.cliente || p.alias || '').trim();
+      if (cli) out.cliente = cli;
+      return out;
+    }
+
+    // ---- duplicados ----
+    function normName(s) {
+      return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+    function distM(a, b) {
+      const R = 6371000, r = Math.PI / 180;
+      const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+    function findDuplicate(entry, list, ignoreIdx) {
+      return list.findIndex((c, i) => i !== ignoreIdx &&
+        (normName(c.nombre) === normName(entry.nombre) || distM(c, entry) < 20));
+    }
+    function addImported(items, append) {
+      let base = append ? comercios.slice() : [];
+      const dups = items.filter(it => findDuplicate(it, base, -1) >= 0);
+      let toAdd = items;
+      if (dups.length) {
+        const omit = confirm(`${dups.length} de ${items.length} parecen duplicados (mismo nombre o a menos de 20 m).\n\nAceptar = omitir duplicados\nCancelar = importar todos igual`);
+        if (omit) toAdd = items.filter(it => findDuplicate(it, base, -1) < 0);
+      }
+      comercios = base.concat(toAdd);
+      saveData();
+      return toAdd.length;
     }
 
     function createPinIcon(colorHex) {
@@ -951,11 +988,41 @@
       selectMapPointAndDetect(lat, lng, prec || 'Exacta');
     }
 
+    const BACKUP_KEY = 'gestor_comercios_data_v1_prev';
+    const DIRTY_KEY = 'gestor_comercios_sin_respaldar';
     function saveData() {
       try {
+        const prev = localStorage.getItem(STORAGE_KEY);
+        if (prev && prev !== JSON.stringify(comercios)) localStorage.setItem(BACKUP_KEY, prev); // copia automatica anterior
         localStorage.setItem(STORAGE_KEY, JSON.stringify(comercios));
+        localStorage.setItem(DIRTY_KEY, '1');
       } catch (e) {}
       renderAll();
+    }
+    function markBackedUp() {
+      try { localStorage.removeItem(DIRTY_KEY); } catch (e) {}
+      renderBackupBanner();
+    }
+    function restorePrevious() {
+      try {
+        const prev = JSON.parse(localStorage.getItem(BACKUP_KEY));
+        if (!Array.isArray(prev)) { alert('No hay copia anterior.'); return; }
+        if (!confirm(`Volver a la copia anterior (${prev.length} comercios)? Se reemplaza la lista actual.`)) return;
+        comercios = prev.filter(isValidPlace).map(normalizePlace);
+        saveData();
+      } catch (e) { alert('No se pudo restaurar.'); }
+    }
+    function renderBackupBanner() {
+      const el = document.getElementById('backupBanner');
+      if (!el) return;
+      let dirty = false, hasPrev = false;
+      try { dirty = !!localStorage.getItem(DIRTY_KEY); hasPrev = !!localStorage.getItem(BACKUP_KEY); } catch (e) {}
+      if (comercios.length && dirty) {
+        el.classList.remove('hidden');
+        el.innerHTML = `<span>⚠️ Tenés ${comercios.length} comercios sin respaldar. Los datos viven solo en este navegador.</span>
+          <span class="flex gap-2"><button onclick="downloadJSON()" class="bg-amber-600 text-white px-2 py-1 rounded">Descargar respaldo</button>
+          ${hasPrev ? '<button onclick="restorePrevious()" class="bg-slate-700 text-white px-2 py-1 rounded">Restaurar anterior</button>' : ''}</span>`;
+      } else el.classList.add('hidden');
     }
 
     function renderAll() {
@@ -964,7 +1031,8 @@
         .map((item, originalIndex) => ({ ...item, originalIndex }))
         .filter(item =>
           item.nombre.toLowerCase().includes(query) ||
-          item.direccion.toLowerCase().includes(query)
+          item.direccion.toLowerCase().includes(query) ||
+          (item.cliente || '').toLowerCase().includes(query)
         );
 
       document.getElementById('countBadge').textContent = filtered.length;
@@ -984,7 +1052,8 @@
                   ${escapeHTML(item.precision)}
                 </span>
               </div>
-              <p class="text-xs text-slate-400 mt-0.5">${escapeHTML(item.direccion)}</p>
+              <p class="text-xs text-slate-400 mt-0.5">${escapeHTML(item.direccion || 'Sin dirección')}</p>
+              ${item.cliente ? `<p class="text-[11px] text-cyan-300 mt-0.5">Cliente: ${escapeHTML(item.cliente)}</p>` : ''}
               <p class="text-[11px] font-mono text-slate-500 mt-1">${item.lat}, ${item.lng}</p>
             </div>
             <div class="flex flex-col gap-1.5 shrink-0">
@@ -1011,6 +1080,7 @@
       }
 
       document.getElementById('jsonOutput').textContent = JSON.stringify(comercios, null, 2);
+      renderBackupBanner();
     }
 
     function focusPlace(lat, lng) {
@@ -1035,6 +1105,7 @@
       const lng = parseFloat(document.getElementById('lng').value);
       const precision = document.getElementById('precision').value;
       const editIndex = parseInt(document.getElementById('editIndex').value);
+      const cliente = document.getElementById('cliente').value.trim();
 
       if (isNaN(lat) || lat < -90 || lat > 90 || isNaN(lng) || lng < -180 || lng > 180) {
         alert('Coordenadas inválidas. Verificá latitud (-90 a 90) y longitud (-180 a 180).');
@@ -1048,6 +1119,10 @@
         lng,
         precision: precision === 'Aproximada' ? 'Aproximada' : 'Exacta'
       };
+      if (cliente) entry.cliente = cliente;
+
+      const dupIdx = findDuplicate(entry, comercios, editIndex);
+      if (dupIdx >= 0 && !confirm(`Ya existe "${comercios[dupIdx].nombre}" con el mismo nombre o a menos de 20 m. ¿Guardar igual?`)) return;
 
       if (editIndex >= 0) {
         comercios[editIndex] = entry;
@@ -1072,6 +1147,7 @@
       document.getElementById('direccion').value = item.direccion;
       setFormCoords(item.lat, item.lng);
       document.getElementById('precision').value = item.precision;
+      document.getElementById('cliente').value = item.cliente || '';
 
       document.getElementById('formTitle').textContent = 'Editando Comercio';
       document.getElementById('submitBtn').textContent = 'Actualizar Comercio';
@@ -1115,9 +1191,10 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'comercios.json';
+      a.download = 'comercios_' + new Date().toISOString().slice(0, 10) + '.json';
+      markBackedUp();
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     document.getElementById('importFile').addEventListener('change', function(e) {
@@ -1130,12 +1207,11 @@
           if (Array.isArray(parsed)) {
             const validItems = parsed.filter(isValidPlace).map(normalizePlace);
             if (validItems.length === 0) {
-              alert('No se encontraron registros válidos con nombre, dirección, lat y lng.');
+              alert('No se encontraron registros válidos (nombre, lat y lng).');
               return;
             }
-            comercios = [...comercios, ...validItems];
-            saveData();
-            alert(`Se importaron ${validItems.length} comercios válidos.`);
+            const n = addImported(validItems, true);
+            alert(`Se importaron ${n} de ${validItems.length} comercios válidos.`);
           } else {
             alert('El archivo debe contener un arreglo JSON [...].');
           }
@@ -1174,11 +1250,10 @@
         if (!Array.isArray(parsed)) throw new Error();
         const validItems = parsed.filter(isValidPlace).map(normalizePlace);
         if (validItems.length === 0) {
-          alert('Ningún registro tiene formato válido (nombre, direccion, lat, lng).');
+          alert('Ningún registro tiene formato válido (nombre, lat, lng).');
           return;
         }
-        comercios = append ? [...comercios, ...validItems] : validItems;
-        saveData();
+        addImported(validItems, append);
         closePasteModal();
       } catch (e) {
         alert('JSON inválido. Asegurate de pegar un arreglo [ { ... } ].');
