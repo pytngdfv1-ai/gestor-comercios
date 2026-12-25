@@ -12,12 +12,159 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <style>
     body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
-    #map { height: 350px; min-height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; background-color: #1e293b; }
-    .leaflet-container img, .leaflet-tile { max-width: none !important; max-height: none !important; }
+    #map { height: 350px; min-height: 350px; width: 100%; border-radius: 0.75rem; z-index: 10; background-color: #1e293b; overflow: hidden; position: relative; }
+
+    /* Inline Essential Leaflet CSS (immune to CDN CSS blocking) */
+    .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer {
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+    .leaflet-container {
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      background: #1e293b;
+      outline: 0;
+      font-family: inherit;
+    }
+    .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .leaflet-container img, .leaflet-tile {
+      max-width: none !important;
+      max-height: none !important;
+      width: 256px;
+      height: 256px;
+    }
+    .leaflet-marker-icon {
+      width: auto !important;
+      height: auto !important;
+    }
+    .leaflet-tile {
+      filter: inherit;
+      visibility: hidden;
+    }
+    .leaflet-tile-loaded {
+      visibility: inherit;
+    }
+    .leaflet-zoom-box {
+      width: 0;
+      height: 0;
+      -moz-box-sizing: border-box;
+      box-sizing: border-box;
+      z-index: 800;
+    }
+    .leaflet-pane { z-index: 400; }
+    .leaflet-tile-pane { z-index: 200; }
+    .leaflet-overlay-pane { z-index: 400; }
+    .leaflet-shadow-pane { z-index: 500; }
+    .leaflet-marker-pane { z-index: 600; }
+    .leaflet-tooltip-pane { z-index: 650; }
+    .leaflet-popup-pane { z-index: 700; }
+    .leaflet-map-pane canvas { z-index: 100; }
+    .leaflet-map-pane svg { z-index: 200; }
+    .leaflet-control {
+      position: relative;
+      z-index: 800;
+      pointer-events: auto;
+      float: left;
+      clear: both;
+    }
+    .leaflet-top, .leaflet-bottom {
+      position: absolute;
+      z-index: 1000;
+      pointer-events: none;
+    }
+    .leaflet-top { top: 0; }
+    .leaflet-right { right: 0; }
+    .leaflet-bottom { bottom: 0; }
+    .leaflet-left { left: 0; }
+    .leaflet-top .leaflet-control { margin-top: 10px; }
+    .leaflet-bottom .leaflet-control { margin-bottom: 10px; }
+    .leaflet-left .leaflet-control { margin-left: 10px; }
+    .leaflet-right .leaflet-control { margin-right: 10px; }
+    .leaflet-bar {
+      box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .leaflet-bar a {
+      background-color: #fff;
+      border-bottom: 1px solid #ccc;
+      width: 30px;
+      height: 30px;
+      line-height: 30px;
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      color: #0f172a;
+      font-weight: bold;
+      font-size: 18px;
+    }
+    .leaflet-bar a:hover { background-color: #f1f5f9; }
+    .leaflet-bar a:last-child { border-bottom: none; }
+    .leaflet-popup {
+      position: absolute;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .leaflet-popup-content-wrapper {
+      padding: 1px;
+      text-align: left;
+      border-radius: 10px;
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 3px 14px rgba(0,0,0,0.4);
+    }
+    .leaflet-popup-content {
+      margin: 10px 14px;
+      line-height: 1.4;
+      font-size: 12px;
+      min-width: 140px;
+    }
+    .leaflet-popup-tip-container {
+      width: 40px;
+      height: 20px;
+      position: absolute;
+      left: 50%;
+      margin-left: -20px;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .leaflet-popup-tip {
+      width: 17px;
+      height: 17px;
+      padding: 1px;
+      margin: -10px auto 0;
+      transform: rotate(45deg);
+      background: #ffffff;
+      box-shadow: 0 3px 14px rgba(0,0,0,0.4);
+    }
+    .leaflet-popup-close-button {
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      text-align: center;
+      width: 20px;
+      height: 20px;
+      font: 16px/18px Tahoma, Verdana, sans-serif;
+      color: #64748b;
+      text-decoration: none;
+      font-weight: bold;
+    }
+    .leaflet-control-attribution {
+      background: rgba(255, 255, 255, 0.75);
+      padding: 0 5px;
+      font-size: 10px;
+      color: #333;
+      border-radius: 3px;
+    }
+
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #1e293b; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
@@ -230,14 +377,22 @@
     </div>
   </div>
 
+  <!-- Load Leaflet JS cleanly before app script -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script>
-    let deferredPrompt;
-    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
+    // Force unregister old Service Workers so browser always loads latest map & styles
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => {
+        for (let reg of regs) {
+          reg.update();
+        }
       });
+      if (window.location.protocol === 'https:' || window.location.hostname === 'localhost') {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
     }
 
+    let deferredPrompt;
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPrompt = e;
@@ -261,9 +416,23 @@
     let watchTimeoutId = null;
     let bestAccuracy = Infinity;
 
+    // Custom clean SVG marker icon (does not depend on external PNG files that Brave might block)
+    function createPinIcon(colorHex) {
+      return L.divIcon({
+        className: 'custom-svg-pin',
+        html: `<svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.5));">
+          <path d="M14 0C6.268 0 0 6.268 0 14C0 24.5 14 36 14 36C14 36 28 24.5 28 14C28 6.268 21.732 0 14 0Z" fill="${colorHex}"/>
+          <circle cx="14" cy="14" r="5.5" fill="white"/>
+        </svg>`,
+        iconSize: [28, 36],
+        iconAnchor: [14, 36],
+        popupAnchor: [0, -34]
+      });
+    }
+
     function initMap() {
       if (typeof L === 'undefined') {
-        document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#f87171;font-size:13px;">No se pudo cargar Leaflet. Verificá tu conexión y recargá.</div>';
+        document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#f87171;font-size:13px;">No se pudo cargar el motor del mapa. Verificá tu conexión y recargá.</div>';
         return;
       }
 
@@ -274,7 +443,7 @@
         attribution: '&copy; OpenStreetMap'
       });
 
-      const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
         maxZoom: 19,
         subdomains: 'abcd',
         attribution: '&copy; OpenStreetMap &copy; CARTO'
@@ -318,7 +487,7 @@
       document.getElementById('precision').value = precisionVal;
 
       if (tempMarker) map.removeLayer(tempMarker);
-      tempMarker = L.marker([lat, lng]).addTo(map)
+      tempMarker = L.marker([lat, lng], { icon: createPinIcon('#0284c7') }).addTo(map)
         .bindPopup(`<div style="text-align:center;"><b>🔍 Buscando datos del lugar...</b><br><span style="font-size:11px;">${lat}, ${lng}</span></div>`)
         .openPopup();
 
@@ -770,7 +939,7 @@
       if (markersLayer) {
         markersLayer.clearLayers();
         filtered.forEach(item => {
-          L.marker([item.lat, item.lng])
+          L.marker([item.lat, item.lng], { icon: createPinIcon('#10b981') })
             .bindPopup(`<b>${escapeHTML(item.nombre)}</b><br><span style="font-size:12px">${escapeHTML(item.direccion)}</span>`)
             .addTo(markersLayer);
         });
@@ -922,15 +1091,13 @@
     }
 
     function escapeAttr(str) {
-      return String(str).replace(/\/g, '\\').replace(/'/g, "\'").replace(/"/g, '&quot;');
+      return String(str).replace(/\\/g, '\\\\').replace(/&/g, '&amp;').replace(/'/g, "\\'").replace(/"/g, '&quot;');
     }
 
     document.getElementById('searchInput').addEventListener('input', renderAll);
 
-    window.addEventListener('DOMContentLoaded', () => {
-      renderAll();
-      initMap();
-    });
+    renderAll();
+    initMap();
   </script>
 </body>
 </html>
