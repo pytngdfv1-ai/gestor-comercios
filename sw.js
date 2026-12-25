@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestor-comercios-pwa-v2';
+const CACHE_NAME = 'gestor-comercios-pwa-v3';
 const ASSETS = [
   './',
   './index.html',
