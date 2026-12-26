@@ -1290,7 +1290,7 @@
     });
 
     // Pegar acá la dirección del Worker de Cloudflare (ver worker.js)
-    const RESOLVER_URL = '';
+    const RESOLVER_URL = 'https://gestor-comercios.pytngdfv1.workers.dev';
 
     async function resolveShortLink(url) {
       if (!RESOLVER_URL || !/goo\.gl/i.test(url)) return '';
