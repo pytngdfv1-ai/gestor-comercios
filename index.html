@@ -703,7 +703,7 @@
       }
     }
 
-    async function searchPlaceOnMap() {
+    async function searchPlaceOnMap(pais) {
       const input = document.getElementById('mapSearchInput');
       const resultsBox = document.getElementById('mapSearchResults');
       const btn = document.getElementById('mapSearchBtn');
@@ -721,7 +721,7 @@
           const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
           viewboxParam = `&viewbox=${viewbox}&bounded=0`;
         }
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}${viewboxParam}&limit=6&addressdetails=1`;
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}${viewboxParam}&limit=6&addressdetails=1${pais === 'uy' ? '&countrycodes=uy' : ''}`;
         const res = await fetch(url, { headers: { 'Accept-Language': 'es' } });
         const results = await res.json();
 
@@ -1385,10 +1385,13 @@
       const input = document.getElementById('mapSearchInput');
       const box = document.getElementById('mapSearchResults');
       const sinCodigo = address.replace(/\b\d{5}\b\s*/g, '');
-      const queries = [data.lines.join(', '), data.name, sinCodigo].filter(Boolean);
+      const partes = sinCodigo.split(',').map(p => p.trim()).filter(Boolean);
+      const calle = partes.length > 1 ? `${partes[0]}, ${partes[partes.length - 1].replace('Departamento de ', '')}` : '';
+      // Primero la dirección; el nombre solo, al final
+      const queries = [data.lines.join(', '), sinCodigo, calle, data.name].filter(Boolean);
       for (const q of [...new Set(queries)]) {
         input.value = q;
-        await searchPlaceOnMap();
+        await searchPlaceOnMap('uy');
         if (!box.textContent.includes('Sin resultados')) break;
       }
       document.getElementById('nombre').value = data.name;
