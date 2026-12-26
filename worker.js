@@ -15,14 +15,17 @@ export default {
         const destino = res.headers.get('location');
         if (!destino) break;
         url = new URL(destino, url);
-        // Página de consentimiento: el destino real viene en "continue"
-        if (url.hostname === 'consent.google.com' && url.searchParams.get('continue')) {
+        // Página de consentimiento o de control: el destino real viene en "continue"
+        if (url.searchParams.get('continue') && (url.hostname === 'consent.google.com' || url.pathname.startsWith('/sorry'))) {
           url = new URL(url.searchParams.get('continue'));
         }
         if (!/^((www|maps|consent)\.)?google\.(com|[a-z]{2}|com\.[a-z]{2})$|^(maps\.app\.)?goo\.gl$/.test(url.hostname)) {
           return responder({ error: 'Destino no permitido' }, 400);
         }
+        // Ya tenemos el enlace largo: no seguir pidiendo páginas a Google
+        if (!url.hostname.endsWith('goo.gl')) break;
       }
+      if (url.pathname.startsWith('/sorry')) return responder({ error: 'Google bloqueó la consulta' }, 502);
       return responder({ url: url.href });
     } catch (e) {
       return responder({ error: 'No se pudo abrir el enlace' }, 400);

@@ -557,7 +557,9 @@
       map.on('click', function(e) {
         const lat = parseFloat(e.latlng.lat.toFixed(6));
         const lng = parseFloat(e.latlng.lng.toFixed(6));
-        selectMapPointAndDetect(lat, lng, 'Exacta');
+        const shared = pendingShared;
+        pendingShared = null;
+        selectMapPointAndDetect(lat, lng, 'Exacta', shared?.name ?? null, shared?.address ?? null);
       });
     }
 
@@ -750,8 +752,9 @@
       const lng = parseFloat(parseFloat(lonStr).toFixed(6));
       document.getElementById('mapSearchResults').classList.add('hidden');
       if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
-      const shared = document.getElementById('nombre').value;
-      selectMapPointAndDetect(lat, lng, 'Exacta', shared || name, addr);
+      const shared = pendingShared;
+      pendingShared = null;
+      selectMapPointAndDetect(lat, lng, 'Exacta', shared?.name || name, shared?.address || addr);
     }
 
     document.getElementById('mapSearchInput').addEventListener('keydown', function(e) {
@@ -1167,6 +1170,7 @@
     }
 
     function resetForm() {
+      pendingShared = null;
       document.getElementById('placeForm').reset();
       document.getElementById('editIndex').value = '-1';
       document.getElementById('nombre').placeholder = 'Ej: Nombre del local';
@@ -1292,6 +1296,8 @@
     // Pegar acá la dirección del Worker de Cloudflare (ver worker.js)
     const RESOLVER_URL = 'https://gestor-comercios.pytngdfv1.workers.dev';
 
+    let pendingShared = null;
+
     async function resolveShortLink(url) {
       if (!RESOLVER_URL || !/goo\.gl/i.test(url)) return '';
       try {
@@ -1387,7 +1393,8 @@
       }
       document.getElementById('nombre').value = data.name;
       document.getElementById('direccion').value = address;
-      document.getElementById('locationStatus').textContent = 'Elegí el local correcto en los resultados';
+      pendingShared = { name: data.name, address };
+      document.getElementById('locationStatus').textContent = 'Elegí un resultado o tocá el local en el mapa';
       input.scrollIntoView({ block: 'center' });
     }
 
