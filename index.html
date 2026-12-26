@@ -235,6 +235,15 @@
           <div id="mapSearchResults" class="hidden absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-800"></div>
         </div>
 
+        <div class="flex gap-1.5 mb-2.5">
+          <input type="text" id="gmapsInput" placeholder="Pegar enlace o texto de Google Maps"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500" />
+          <button type="button" onclick="event.stopPropagation(); importFromMaps(document.getElementById('gmapsInput').value)"
+            class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-lg text-xs font-medium transition shrink-0">
+            Cargar
+          </button>
+        </div>
+
         <!-- Diagnostic & Fallback Banner -->
         <div id="gpsHelpBanner" class="hidden mb-2.5 bg-amber-950/80 border border-amber-700 rounded-lg p-3 text-xs text-amber-100 space-y-2">
           <div class="flex items-start justify-between gap-2">
@@ -1279,7 +1288,77 @@
       searchDebounceTimer = setTimeout(renderAll, 150);
     });
 
-    initMap();
+    // Extrae nombre y coordenadas de un enlace o texto compartido por Google Maps
+    function parseMapsShare(raw) {
+      const urls = raw.match(/https?:\/\/\S+/g) || [];
+      const url = urls.find(u => /google\.[a-z.]+\/maps|maps\.google\.|goo\.gl/i.test(u)) || '';
+      let link = url;
+      try { link = decodeURIComponent(url); } catch (e) {}
+
+      const num = '(-?\\d+(?:\\.\\d+)?)';
+      const exact = link.match(new RegExp('!3d' + num + '!4d' + num));
+      const query = link.match(new RegExp('[?&](?:q|query|ll)=' + num + ',\\s*\\+?' + num));
+      const view = link.match(new RegExp('@' + num + ',' + num));
+      const found = exact || query || view;
+      let coords = null;
+      if (found) {
+        const lat = parseFloat(found[1]);
+        const lng = parseFloat(found[2]);
+        if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+          coords = { lat, lng, precision: (exact || query) ? 'Exacta' : 'Aproximada' };
+        }
+      }
+
+      const lines = raw.replace(/https?:\/\/\S+/g, '')
+        .split('\n')
+        .map(l => l.replace(/[\s\-–:|]+$/, '').trim())
+        .filter(Boolean);
+      const place = link.match(/\/maps\/place\/([^\/@?]+)/);
+      const placeName = place ? place[1].replace(/\+/g, ' ').trim() : '';
+
+      return { url, coords, name: placeName || lines[0] || '', lines };
+    }
+
+    async function importFromMaps(raw) {
+      const data = parseMapsShare(String(raw || '').trim());
+      resetForm();
+
+      if (data.coords) {
+        const { lat, lng, precision } = data.coords;
+        if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
+        await selectMapPointAndDetect(lat, lng, precision);
+        if (data.name) document.getElementById('nombre').value = data.name;
+        return;
+      }
+
+      if (!data.name) {
+        alert('Ese enlace no trae nombre ni coordenadas. Copiá las coordenadas en Google Maps y pegalas en el formulario.');
+        return;
+      }
+
+      // Sin coordenadas: buscar por nombre y que el usuario elija el local
+      const input = document.getElementById('mapSearchInput');
+      input.value = data.lines.join(', ') || data.name;
+      await searchPlaceOnMap();
+      const box = document.getElementById('mapSearchResults');
+      if (data.lines.length > 1 && box.textContent.includes('Sin resultados')) {
+        input.value = data.name;
+        await searchPlaceOnMap();
+      }
+      document.getElementById('locationStatus').textContent = 'Elegí el local correcto en los resultados';
+      input.scrollIntoView({ block: 'center' });
+    }
+
+    function handleSharedData() {
+      const params = new URLSearchParams(window.location.search);
+      const shared = ['title', 'text', 'url'].map(k => params.get(k)).filter(Boolean).join('\n');
+      if (!shared) return;
+      window.history.replaceState(null, '', window.location.pathname);
+      document.getElementById('gmapsInput').value = shared;
+      importFromMaps(shared);
+    }
+
+    initMap().then(handleSharedData);
     renderAll();
   </script>
 </body>
