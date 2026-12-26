@@ -750,7 +750,8 @@
       const lng = parseFloat(parseFloat(lonStr).toFixed(6));
       document.getElementById('mapSearchResults').classList.add('hidden');
       if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
-      selectMapPointAndDetect(lat, lng, 'Exacta', name, addr);
+      const shared = document.getElementById('nombre').value;
+      selectMapPointAndDetect(lat, lng, 'Exacta', shared || name, addr);
     }
 
     document.getElementById('mapSearchInput').addEventListener('keydown', function(e) {
@@ -1288,6 +1289,32 @@
       searchDebounceTimer = setTimeout(renderAll, 150);
     });
 
+    // Pegar acá la dirección del Worker de Cloudflare (ver worker.js)
+    const RESOLVER_URL = '';
+
+    async function resolveShortLink(url) {
+      if (!RESOLVER_URL || !/goo\.gl/i.test(url)) return '';
+      try {
+        const res = await fetch(`${RESOLVER_URL}?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(8000) });
+        const data = await res.json();
+        return data.url || '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    // Texto del lugar ("Nombre, Calle, Ciudad") dentro de un enlace completo
+    function placeTextFromUrl(url) {
+      try {
+        const u = new URL(url);
+        const place = u.pathname.match(/\/maps\/place\/([^\/]+)/);
+        const text = place ? decodeURIComponent(place[1].replace(/\+/g, ' ')) : (u.searchParams.get('q') || '');
+        return /^[-\d.,\s°'"NSEW]+$/.test(text) ? '' : text.trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
     // Extrae nombre y coordenadas de un enlace o texto compartido por Google Maps
     function parseMapsShare(raw) {
       const urls = raw.match(/https?:\/\/\S+/g) || [];
@@ -1323,11 +1350,23 @@
       const data = parseMapsShare(String(raw || '').trim());
       resetForm();
 
+      let address = '';
+      const fullUrl = await resolveShortLink(data.url);
+      if (fullUrl) {
+        const full = parseMapsShare(fullUrl);
+        const parts = placeTextFromUrl(fullUrl).split(',').map(p => p.trim()).filter(Boolean);
+        data.coords = full.coords || data.coords;
+        data.name = data.name || parts[0] || '';
+        if (parts[0] && parts[0].toLowerCase() === data.name.toLowerCase()) parts.shift();
+        address = parts.join(', ');
+      }
+
       if (data.coords) {
         const { lat, lng, precision } = data.coords;
         if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
         await selectMapPointAndDetect(lat, lng, precision);
         if (data.name) document.getElementById('nombre').value = data.name;
+        if (address) document.getElementById('direccion').value = address;
         return;
       }
 
@@ -1336,15 +1375,18 @@
         return;
       }
 
-      // Sin coordenadas: buscar por nombre y que el usuario elija el local
+      // Sin coordenadas: probar varias búsquedas y que el usuario elija
       const input = document.getElementById('mapSearchInput');
-      input.value = data.lines.join(', ') || data.name;
-      await searchPlaceOnMap();
       const box = document.getElementById('mapSearchResults');
-      if (data.lines.length > 1 && box.textContent.includes('Sin resultados')) {
-        input.value = data.name;
+      const sinCodigo = address.replace(/\b\d{5}\b\s*/g, '');
+      const queries = [data.lines.join(', '), data.name, sinCodigo].filter(Boolean);
+      for (const q of [...new Set(queries)]) {
+        input.value = q;
         await searchPlaceOnMap();
+        if (!box.textContent.includes('Sin resultados')) break;
       }
+      document.getElementById('nombre').value = data.name;
+      document.getElementById('direccion').value = address;
       document.getElementById('locationStatus').textContent = 'Elegí el local correcto en los resultados';
       input.scrollIntoView({ block: 'center' });
     }
