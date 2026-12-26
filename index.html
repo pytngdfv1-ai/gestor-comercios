@@ -522,7 +522,7 @@
         }
       }
 
-      map = L.map('map').setView([-34.85, -56.15], 11);
+      map = L.map('map').setView([-34.74, -56.04], 12);
 
       const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -703,7 +703,7 @@
       }
     }
 
-    async function searchPlaceOnMap(pais) {
+    async function searchPlaceOnMap() {
       const input = document.getElementById('mapSearchInput');
       const resultsBox = document.getElementById('mapSearchResults');
       const btn = document.getElementById('mapSearchBtn');
@@ -715,15 +715,13 @@
       resultsBox.classList.remove('hidden');
 
       try {
-        let viewboxParam = '';
-        if (map) {
-          const bounds = map.getBounds();
-          const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
-          viewboxParam = `&viewbox=${viewbox}&bounded=0`;
-        }
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}${viewboxParam}&limit=6&addressdetails=1${pais === 'uy' ? '&countrycodes=uy' : ''}`;
-        const res = await fetch(url, { headers: { 'Accept-Language': 'es' } });
-        const results = await res.json();
+        // Zona de trabajo (rutas 84, 74, 8, 101 y 102): oeste, norte, este, sur
+        const ZONA = '-56.20,-34.55,-55.85,-34.88';
+        const base = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=6&addressdetails=1&countrycodes=uy`;
+        const buscar = async (extra) => (await fetch(base + extra, { headers: { 'Accept-Language': 'es' } })).json();
+        // Primero solo en la zona; si no hay nada, en el resto de Uruguay
+        let results = await buscar(`&viewbox=${ZONA}&bounded=1`);
+        if (!results || results.length === 0) results = await buscar('');
 
         if (!results || results.length === 0) {
           resultsBox.innerHTML = `<div class="p-3 text-xs text-slate-400">Sin resultados. Probá agregando la ciudad o barrio.</div>`;
@@ -1391,7 +1389,7 @@
       const queries = [data.lines.join(', '), sinCodigo, calle, data.name].filter(Boolean);
       for (const q of [...new Set(queries)]) {
         input.value = q;
-        await searchPlaceOnMap('uy');
+        await searchPlaceOnMap();
         if (!box.textContent.includes('Sin resultados')) break;
       }
       document.getElementById('nombre').value = data.name;
