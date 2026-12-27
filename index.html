@@ -178,6 +178,9 @@
     .user-dot-pulse {
       animation: pulse-ring 2s infinite;
     }
+    /* Mapa en tema oscuro */
+    :root { color-scheme: dark; }
+    .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -522,15 +525,17 @@
         }
       }
 
-      map = L.map('map').setView([-34.74, -56.04], 12);
+      map = L.map('map').setView([-34.74, -56.04], 13);
 
       const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxZoom: 20,
+        maxNativeZoom: 19,
         attribution: '&copy; OpenStreetMap'
       });
 
       const cartoTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxZoom: 20,
+        maxNativeZoom: 19,
         subdomains: 'abcd',
         attribution: '&copy; OpenStreetMap &copy; CARTO'
       });
@@ -749,7 +754,7 @@
       const lat = parseFloat(parseFloat(latStr).toFixed(6));
       const lng = parseFloat(parseFloat(lonStr).toFixed(6));
       document.getElementById('mapSearchResults').classList.add('hidden');
-      if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
+      if (map) map.flyTo([lat, lng], 18, { duration: 0.8 });
       const shared = pendingShared;
       pendingShared = null;
       selectMapPointAndDetect(lat, lng, 'Exacta', shared?.name || name, shared?.address || addr);
@@ -1095,7 +1100,7 @@
     }
 
     function focusPlace(lat, lng) {
-      if (map) map.flyTo([lat, lng], 16, { duration: 0.8 });
+      if (map) map.flyTo([lat, lng], 18, { duration: 0.8 });
     }
 
     document.getElementById('coordsPaste').addEventListener('input', function(e) {
@@ -1367,7 +1372,7 @@
 
       if (data.coords) {
         const { lat, lng, precision } = data.coords;
-        if (map) map.flyTo([lat, lng], 17, { duration: 0.8 });
+        if (map) map.flyTo([lat, lng], 18, { duration: 0.8 });
         await selectMapPointAndDetect(lat, lng, precision);
         if (data.name) document.getElementById('nombre').value = data.name;
         if (address) document.getElementById('direccion').value = address;
